@@ -1,0 +1,8 @@
+{
+  "collectionName": "components_blocks_richtexts",
+  "info": { "displayName": "Rich text" },
+  "attributes": {
+    "heading": { "type": "string", "required": true },
+    "content": { "type": "text", "required": true }
+  }
+}

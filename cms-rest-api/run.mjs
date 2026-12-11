@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * CMS REST API benchmark: Directus 12.7.0 vs Payload 4.0.0-beta.13
+ * CMS REST API benchmark: Directus 12.7.0, Payload 4.0.0-beta.13, Strapi 5.66.0
  *
- * Both run one at a time in Docker containers capped at --cpus=1 --memory=1g,
+ * Each runs one at a time in Docker containers capped at --cpus=1 --memory=1g,
  * backed by the same postgres:16-alpine instance (--cpus=1 --memory=1g) with identical
  * 200 authors + 10,000 posts (8,572 published / 1,428 draft, 372 published matching "quantum" in title)
  * + 100 landing pages x 6 polymorphic blocks.
@@ -30,7 +30,9 @@ const NET = 'bench-dvp-net';
 const PG_NAME = 'bench-dvp-pg';
 const DIRECTUS_IMAGE = 'directus/directus:12.7.0';
 const PAYLOAD_IMAGE = 'bench-dvp-payload-v4:local';
+const STRAPI_IMAGE = 'bench-strapi:local';
 const DIRECTUS_DIR = path.join(__dirname, 'directus');
+const STRAPI_DIR = path.join(__dirname, 'strapi');
 
 function getArg(flag) {
 	const idx = args.indexOf(flag);
@@ -281,8 +283,9 @@ async function buildImages() {
 		console.log('Skipping image builds (--skip-build)');
 		return;
 	}
-	console.log('\n[1/2] Building Payload v4 Docker image...');
+	console.log('\n[1/2] Building Payload and Strapi Docker images...');
 	sh('docker', ['build', '-t', PAYLOAD_IMAGE, path.join(__dirname, 'payload')], { stdio: 'inherit' });
+	sh('docker', ['build', '-t', STRAPI_IMAGE, STRAPI_DIR], { stdio: 'inherit' });
 }
 
 async function startPostgres() {
@@ -329,6 +332,7 @@ async function startPostgres() {
 	psql('postgres', `
 		CREATE DATABASE bench_directus;
 		CREATE DATABASE bench_payload;
+		CREATE DATABASE bench_strapi;
 	`);
 }
 
@@ -479,6 +483,29 @@ async function setupPayloadDb() {
 	);
 }
 
+const STRAPI_ENV = [`DATABASE_URL=postgres://postgres:postgres@${PG_NAME}:5432/bench_strapi`];
+
+async function setupStrapiDb() {
+	// First boot creates the tables, the public read permissions and the admin@example.com user (src/index.js).
+	const name = 'bench-dvp-strapi-bootstrap';
+	tryRm(name);
+	sh('docker', [
+		'run',
+		'-d',
+		'--name',
+		name,
+		'--network',
+		NET,
+		'-p',
+		'4014:1337',
+		...STRAPI_ENV.flatMap((e) => ['-e', e]),
+		STRAPI_IMAGE,
+	]);
+	await waitForUrl('http://localhost:4014/api/authors', 90_000);
+	tryRm(name);
+	psql('bench_strapi', fs.readFileSync(path.join(STRAPI_DIR, 'seed.sql'), 'utf8'));
+}
+
 async function benchmarkContender(cfg) {
 	console.log(`\n=== Benchmarking ${cfg.label} (1 vCPU, 1 GiB RAM) ===`);
 	tryRm(cfg.containerName);
@@ -555,9 +582,10 @@ async function main() {
 		await buildImages();
 		await startPostgres();
 
-		console.log('\nSeeding identical 200 authors + 10,000 posts + 100 pages into both databases...');
+		console.log('\nSeeding identical 200 authors + 10,000 posts + 100 pages into each database...');
 		await setupDirectusDb();
 		await setupPayloadDb();
+		await setupStrapiDb();
 
 		const patchPostIds = psql(
 			'bench_directus',
@@ -578,6 +606,12 @@ async function main() {
 		fs.writeFileSync(
 			payloadPatchUrlsFile,
 			patchPostIds.map((id) => `http://localhost:4013/api/posts/${id}`).join('\n') + '\n',
+		);
+
+		const strapiPatchUrlsFile = path.join(tmpDir, 'strapi-patch-urls.txt');
+		fs.writeFileSync(
+			strapiPatchUrlsFile,
+			patchPostIds.map((id) => `http://localhost:4014/api/posts/${id}`).join('\n') + '\n',
 		);
 
 		const results = [];
@@ -873,6 +907,115 @@ async function main() {
 			}),
 		);
 
+		// Strapi's REST API can't cap a nested list (populate[posts][limit] is rejected), so
+		// authors_with_posts would return all 50 posts per author instead of 5. It is left out.
+		results.push(
+			await benchmarkContender({
+				label: 'Strapi 5.66.0',
+				containerName: 'bench-dvp-strapi',
+				image: STRAPI_IMAGE,
+				hostPort: 4014,
+				containerPort: 1337,
+				env: STRAPI_ENV,
+				readyUrl: 'http://localhost:4014/_health',
+				getAuthHeaders: async () => {
+					const login = await fetch('http://localhost:4014/api/auth/local', {
+						method: 'POST',
+						headers: { 'content-type': 'application/json', connection: 'close' },
+						body: JSON.stringify({ identifier: 'admin@example.com', password: 'password123' }),
+					});
+					const token = (await login.json())?.jwt;
+					if (!token) throw new Error('Strapi login failed');
+					return { authorization: `Bearer ${token}` };
+				},
+				workloads: [
+					{
+						id: 'get_by_id',
+						url: `http://localhost:4014/api/posts/${samplePostId}`,
+						verify: (j) => {
+							if (j.data?.documentId !== samplePostId || !j.data?.title) throw new Error('expected post by id');
+						},
+					},
+					{
+						id: 'list_25',
+						url: 'http://localhost:4014/api/posts?filters[status][$eq]=published&pagination[pageSize]=25&sort=createdAt:desc',
+						verify: (j) => {
+							if (!Array.isArray(j.data) || j.data.length !== 25 || j.meta?.pagination?.total !== 8572)
+								throw new Error(`expected 25 published rows + total 8572, got ${j.data?.length}/${j.meta?.pagination?.total}`);
+							if (j.data.some((r) => r.status !== 'published')) throw new Error('found non-published row');
+						},
+					},
+					{
+						id: 'list_with_author',
+						url: 'http://localhost:4014/api/posts?filters[status][$eq]=published&fields[0]=title&populate[author][fields][0]=name&pagination[pageSize]=25&sort=createdAt:desc',
+						verify: (j) => {
+							if (!Array.isArray(j.data) || j.data.length !== 25 || j.meta?.pagination?.total !== 8572)
+								throw new Error(`expected 25 rows + total 8572, got ${j.data?.length}/${j.meta?.pagination?.total}`);
+							if (!j.data.every((r) => r.author?.name && r.body === undefined))
+								throw new Error('expected projected author.name without body');
+						},
+					},
+					{
+						id: 'page_blocks_m2a',
+						url: 'http://localhost:4014/api/pages?pagination[pageSize]=20&populate[sections]=true',
+						verify: (j) => {
+							if (!Array.isArray(j.data) || j.data.length !== 20) throw new Error('expected 20 pages');
+							if (!j.data.every((p) => Array.isArray(p.sections) && p.sections.length === 6 && p.sections[0]?.headline))
+								throw new Error('expected 20 pages x 6 hydrated blocks');
+						},
+					},
+					{
+						id: 'keyword_search',
+						url: 'http://localhost:4014/api/posts?filters[status][$eq]=published&filters[title][$containsi]=quantum&pagination[pageSize]=25',
+						verify: (j) => {
+							if (!Array.isArray(j.data) || j.data.length !== 25 || j.meta?.pagination?.total !== 372)
+								throw new Error(`expected 25 search rows + total 372, got ${j.data?.length}/${j.meta?.pagination?.total}`);
+						},
+					},
+					{
+						id: 'list_100_large',
+						url: 'http://localhost:4014/api/posts?filters[status][$eq]=published&fields[0]=title&fields[1]=slug&fields[2]=body&fields[3]=status&fields[4]=createdAt&populate[author][fields][0]=name&pagination[pageSize]=100&sort=createdAt:desc',
+						verify: (j) => {
+							if (!Array.isArray(j.data) || j.data.length !== 100 || j.meta?.pagination?.total !== 8572)
+								throw new Error(`expected 100 rows + total 8572, got ${j.data?.length}/${j.meta?.pagination?.total}`);
+							if (!j.data[0]?.body || !j.data[0]?.author?.name) throw new Error('expected full body + author.name');
+						},
+					},
+					{
+						id: 'fixed_rate_200rps',
+						qps: 200,
+						connections: 30,
+						url: 'http://localhost:4014/api/posts?filters[status][$eq]=published&fields[0]=title&populate[author][fields][0]=name&pagination[pageSize]=25&sort=createdAt:desc',
+						verify: (j) => {
+							if (!Array.isArray(j.data) || j.data.length !== 25 || j.meta?.pagination?.total !== 8572)
+								throw new Error('expected 25 rows + total 8572');
+						},
+					},
+					{
+						id: 'auth_list_25',
+						auth: true,
+						url: 'http://localhost:4014/api/posts?pagination[pageSize]=25&sort=createdAt:desc',
+						verify: (j) => {
+							if (!Array.isArray(j.data) || j.data.length !== 25 || j.meta?.pagination?.total !== 10000)
+								throw new Error(`expected 25 rows + total 10000 when logged in, got ${j.meta?.pagination?.total}`);
+						},
+					},
+					{
+						id: 'auth_patch',
+						auth: true,
+						method: 'PUT',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({ data: { title: 'Updated Benchmark Post' } }),
+						url: `http://localhost:4014/api/posts/${samplePostId}`,
+						urlsFile: strapiPatchUrlsFile,
+						verify: (j) => {
+							if (j.data?.title !== 'Updated Benchmark Post') throw new Error('update failed');
+						},
+					},
+				],
+			}),
+		);
+
 		const report = {
 			timestamp: new Date().toISOString(),
 			config: {
@@ -906,6 +1049,8 @@ async function main() {
 		tryRm('bench-dvp-directus-bootstrap');
 		tryRm('bench-dvp-directus-perms');
 		tryRm('bench-dvp-payload-bootstrap');
+		tryRm('bench-dvp-strapi');
+		tryRm('bench-dvp-strapi-bootstrap');
 		tryRm(PG_NAME);
 		spawnSync('docker', ['network', 'rm', NET], { stdio: 'ignore' });
 	}

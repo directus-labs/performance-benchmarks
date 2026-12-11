@@ -1,0 +1,9 @@
+{
+  "collectionName": "components_blocks_ctas",
+  "info": { "displayName": "CTA" },
+  "attributes": {
+    "title": { "type": "string", "required": true },
+    "buttonLabel": { "type": "string", "required": true },
+    "buttonHref": { "type": "string", "required": true }
+  }
+}

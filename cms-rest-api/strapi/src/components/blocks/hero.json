@@ -1,0 +1,8 @@
+{
+  "collectionName": "components_blocks_heroes",
+  "info": { "displayName": "Hero" },
+  "attributes": {
+    "headline": { "type": "string", "required": true },
+    "subheadline": { "type": "string" }
+  }
+}

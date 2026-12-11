@@ -1,0 +1,11 @@
+{
+  "kind": "collectionType",
+  "collectionName": "authors",
+  "info": { "singularName": "author", "pluralName": "authors", "displayName": "Author" },
+  "options": { "draftAndPublish": false },
+  "attributes": {
+    "name": { "type": "string", "required": true },
+    "bio": { "type": "text" },
+    "posts": { "type": "relation", "relation": "oneToMany", "target": "api::post.post", "mappedBy": "author" }
+  }
+}

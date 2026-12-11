@@ -1,0 +1,13 @@
+{
+  "kind": "collectionType",
+  "collectionName": "posts",
+  "info": { "singularName": "post", "pluralName": "posts", "displayName": "Post" },
+  "options": { "draftAndPublish": false },
+  "attributes": {
+    "title": { "type": "string", "required": true },
+    "slug": { "type": "string", "required": true, "unique": true },
+    "body": { "type": "text" },
+    "status": { "type": "enumeration", "enum": ["draft", "published"], "default": "draft" },
+    "author": { "type": "relation", "relation": "manyToOne", "target": "api::author.author", "inversedBy": "posts" }
+  }
+}
