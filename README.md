@@ -4,7 +4,7 @@ Benchmarks for Directus that run entirely in Docker. Each folder is one suite wi
 
 | Suite | What it measures |
 |---|---|
-| [`cms-rest-api`](./cms-rest-api) | REST API throughput, latency, startup time and memory for Directus and Payload on the same Postgres data |
+| [`cms-rest-api`](./cms-rest-api) | REST API throughput, latency, startup time and memory for Directus, Payload and Strapi on the same Postgres data |
 
 ## How the suites work
 

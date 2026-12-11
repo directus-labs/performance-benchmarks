@@ -1,0 +1,11 @@
+{
+  "kind": "collectionType",
+  "collectionName": "pages",
+  "info": { "singularName": "page", "pluralName": "pages", "displayName": "Page" },
+  "options": { "draftAndPublish": false },
+  "attributes": {
+    "title": { "type": "string", "required": true },
+    "slug": { "type": "string", "required": true, "unique": true },
+    "sections": { "type": "dynamiczone", "components": ["blocks.hero", "blocks.cta", "blocks.richtext"] }
+  }
+}
