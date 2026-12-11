@@ -10,6 +10,15 @@ Compares **Directus 12.7.0** with **Payload 4.0.0-beta.13** (`@payloadcms/db-pos
 - **Parity:** same indexes on `posts` for both. Directus runs with `LOG_LEVEL=error`. Payload uses `select`/`populate` projections and `pagination=false` where no count is needed, and starts with `node` directly.
 - **Load:** [`oha`](https://github.com/hatoo/oha), 5s warm-up then 10s measured at 30 connections, plus a fixed 200 requests/sec pass with latency correction. Container memory is sampled every second.
 
+## Where each contender is set up
+
+Each contender's setup lives in its own folder, so you can check one without reading the runner.
+
+- [`directus/`](./directus): `schema.sql` (tables, indexes and Directus metadata), `permissions.json` (public read access), and `env/` with one file per setup (`base.env` plus `default`, `cache`, `schema-freeze` and `freeze-and-cache`). Runs the stock `directus/directus:12.7.0` image.
+- [`payload/`](./payload): the Payload app, its config and the Dockerfile the runner builds.
+
+`run.mjs` holds only what both share: starting Postgres, seeding the same rows into each database, checking responses, and running the load.
+
 ## Contenders
 
 | Label | What it is |

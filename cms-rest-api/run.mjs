@@ -30,6 +30,7 @@ const NET = 'bench-dvp-net';
 const PG_NAME = 'bench-dvp-pg';
 const DIRECTUS_IMAGE = 'directus/directus:12.7.0';
 const PAYLOAD_IMAGE = 'bench-dvp-payload-v4:local';
+const DIRECTUS_DIR = path.join(__dirname, 'directus');
 
 function getArg(flag) {
 	const idx = args.indexOf(flag);
@@ -43,6 +44,16 @@ function sh(cmd, cmdArgs, opts = {}) {
 		cwd: opts.cwd ?? __dirname,
 		...opts,
 	});
+}
+
+function directusEnv(...files) {
+	return files.flatMap((file) =>
+		fs
+			.readFileSync(path.join(DIRECTUS_DIR, 'env', `${file}.env`), 'utf8')
+			.split('\n')
+			.map((line) => line.trim())
+			.filter((line) => line && !line.startsWith('#')),
+	);
 }
 
 function tryRm(name) {
@@ -331,28 +342,7 @@ async function setupDirectusDb() {
 		name,
 		'--network',
 		NET,
-		'-e',
-		'SECRET=bench-secret-must-be-at-least-32-chars-long',
-		'-e',
-		'DB_CLIENT=pg',
-		'-e',
-		`DB_HOST=${PG_NAME}`,
-		'-e',
-		'DB_PORT=5432',
-		'-e',
-		'DB_DATABASE=bench_directus',
-		'-e',
-		'DB_USER=postgres',
-		'-e',
-		'DB_PASSWORD=postgres',
-		'-e',
-		'ADMIN_EMAIL=admin@example.com',
-		'-e',
-		'ADMIN_PASSWORD=password123',
-		'-e',
-		'CACHE_ENABLED=false',
-		'-e',
-		'TELEMETRY=false',
+		...[...directusEnv('base', 'default'), 'ADMIN_EMAIL=admin@example.com', 'ADMIN_PASSWORD=password123'].flatMap((e) => ['-e', e]),
 		DIRECTUS_IMAGE,
 		'node',
 		'cli.js',
@@ -362,67 +352,7 @@ async function setupDirectusDb() {
 	psql(
 		'bench_directus',
 		`
-		CREATE TABLE authors (
-			id uuid PRIMARY KEY,
-			name text NOT NULL,
-			bio text,
-			created_at timestamptz NOT NULL DEFAULT now(),
-			updated_at timestamptz NOT NULL DEFAULT now()
-		);
-		CREATE TABLE posts (
-			id uuid PRIMARY KEY,
-			title text NOT NULL,
-			slug text NOT NULL UNIQUE,
-			body text,
-			status text NOT NULL DEFAULT 'draft',
-			author_id uuid REFERENCES authors(id),
-			created_at timestamptz NOT NULL DEFAULT now(),
-			updated_at timestamptz NOT NULL DEFAULT now()
-		);
-		CREATE TABLE page_hero (
-			id uuid PRIMARY KEY,
-			headline text NOT NULL,
-			subheadline text,
-			created_at timestamptz NOT NULL DEFAULT now(),
-			updated_at timestamptz NOT NULL DEFAULT now()
-		);
-		CREATE TABLE page_cta (
-			id uuid PRIMARY KEY,
-			title text NOT NULL,
-			button_label text NOT NULL,
-			button_href text NOT NULL,
-			created_at timestamptz NOT NULL DEFAULT now(),
-			updated_at timestamptz NOT NULL DEFAULT now()
-		);
-		CREATE TABLE page_richtext (
-			id uuid PRIMARY KEY,
-			heading text NOT NULL,
-			content text NOT NULL,
-			created_at timestamptz NOT NULL DEFAULT now(),
-			updated_at timestamptz NOT NULL DEFAULT now()
-		);
-		CREATE TABLE pages (
-			id uuid PRIMARY KEY,
-			title text NOT NULL,
-			slug text NOT NULL UNIQUE,
-			created_at timestamptz NOT NULL DEFAULT now(),
-			updated_at timestamptz NOT NULL DEFAULT now()
-		);
-		CREATE TABLE pages_sections (
-			id uuid PRIMARY KEY,
-			pages_id uuid NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
-			collection text NOT NULL,
-			item text NOT NULL,
-			sort integer
-		);
-		INSERT INTO directus_collections (collection, accountability)
-		VALUES ('authors', NULL), ('posts', NULL), ('pages', NULL), ('pages_sections', NULL), ('page_hero', NULL), ('page_cta', NULL), ('page_richtext', NULL)
-		ON CONFLICT (collection) DO UPDATE SET accountability = NULL;
-		INSERT INTO directus_fields (collection, field, special) VALUES ('authors', 'posts', 'o2m'), ('pages', 'sections', 'm2a') ON CONFLICT DO NOTHING;
-		INSERT INTO directus_relations (many_collection, many_field, one_collection, one_field, sort_field)
-		VALUES ('posts', 'author_id', 'authors', 'posts', NULL), ('pages_sections', 'pages_id', 'pages', 'sections', 'sort') ON CONFLICT DO NOTHING;
-		INSERT INTO directus_relations (many_collection, many_field, one_collection, one_collection_field, one_allowed_collections)
-		VALUES ('pages_sections', 'item', NULL, 'collection', 'page_hero,page_cta,page_richtext') ON CONFLICT DO NOTHING;
+		${fs.readFileSync(path.join(DIRECTUS_DIR, 'schema.sql'), 'utf8')}
 		${SEED_POSTS_AND_AUTHORS_SQL('author_id')}
 		${SEED_M2A_PAGES_SQL('page_hero', 'page_cta', 'page_richtext')}
 	`,
@@ -439,28 +369,7 @@ async function setupDirectusDb() {
 		NET,
 		'-p',
 		'4012:8055',
-		'-e',
-		'HOST=0.0.0.0',
-		'-e',
-		'SECRET=bench-secret-must-be-at-least-32-chars-long',
-		'-e',
-		'DB_CLIENT=pg',
-		'-e',
-		`DB_HOST=${PG_NAME}`,
-		'-e',
-		'DB_PORT=5432',
-		'-e',
-		'DB_DATABASE=bench_directus',
-		'-e',
-		'DB_USER=postgres',
-		'-e',
-		'DB_PASSWORD=postgres',
-		'-e',
-		'CACHE_ENABLED=false',
-		'-e',
-		'TELEMETRY=false',
-		'-e',
-		'LOG_LEVEL=error',
+		...directusEnv('base', 'default').flatMap((e) => ['-e', e]),
 		DIRECTUS_IMAGE,
 	]);
 	await waitForUrl('http://localhost:4012/server/ping', 90_000);
@@ -472,16 +381,7 @@ async function setupDirectusDb() {
 	const { data: loginData } = await loginRes.json();
 	const token = loginData?.access_token;
 	if (!token) throw new Error('Failed to authenticate as Directus admin during setup');
-	const publicPolicyId = 'abf8a154-5b1c-4a46-ac9c-7300570f4f17';
-	for (const perm of [
-		{ collection: 'authors', action: 'read', policy: publicPolicyId, fields: ['*'], permissions: {} },
-		{ collection: 'posts', action: 'read', policy: publicPolicyId, fields: ['*'], permissions: {} },
-		{ collection: 'pages', action: 'read', policy: publicPolicyId, fields: ['*'], permissions: {} },
-		{ collection: 'pages_sections', action: 'read', policy: publicPolicyId, fields: ['*'], permissions: {} },
-		{ collection: 'page_hero', action: 'read', policy: publicPolicyId, fields: ['*'], permissions: {} },
-		{ collection: 'page_cta', action: 'read', policy: publicPolicyId, fields: ['*'], permissions: {} },
-		{ collection: 'page_richtext', action: 'read', policy: publicPolicyId, fields: ['*'], permissions: {} },
-	]) {
+	for (const perm of JSON.parse(fs.readFileSync(path.join(DIRECTUS_DIR, 'permissions.json'), 'utf8'))) {
 		const pr = await fetch('http://localhost:4012/permissions', {
 			method: 'POST',
 			headers: {
@@ -788,18 +688,6 @@ async function main() {
 			return { authorization: `Bearer ${data.access_token}` };
 		};
 
-		const directusBaseEnv = [
-			'HOST=0.0.0.0',
-			'SECRET=bench-secret-must-be-at-least-32-chars-long',
-			'DB_CLIENT=pg',
-			`DB_HOST=${PG_NAME}`,
-			'DB_PORT=5432',
-			'DB_DATABASE=bench_directus',
-			'DB_USER=postgres',
-			'DB_PASSWORD=postgres',
-			'TELEMETRY=false',
-			'LOG_LEVEL=error',
-		];
 
 		results.push(
 			await benchmarkContender({
@@ -808,7 +696,7 @@ async function main() {
 				image: DIRECTUS_IMAGE,
 				hostPort: 4012,
 				containerPort: 8055,
-				env: [...directusBaseEnv, 'CACHE_ENABLED=false'],
+				env: directusEnv('base', 'default'),
 				readyUrl: 'http://localhost:4012/server/ping',
 				getAuthHeaders: directusGetAuth,
 				workloads: directusWorkloads,
@@ -822,13 +710,7 @@ async function main() {
 				image: DIRECTUS_IMAGE,
 				hostPort: 4012,
 				containerPort: 8055,
-				env: [
-					...directusBaseEnv,
-					'CACHE_ENABLED=true',
-					'CACHE_STORE=memory',
-					'CACHE_AUTO_PURGE=true',
-					'CACHE_TTL=5m',
-				],
+				env: directusEnv('base', 'cache'),
 				readyUrl: 'http://localhost:4012/server/ping',
 				getAuthHeaders: directusGetAuth,
 				workloads: directusWorkloads,
@@ -842,7 +724,7 @@ async function main() {
 				image: DIRECTUS_IMAGE,
 				hostPort: 4012,
 				containerPort: 8055,
-				env: [...directusBaseEnv, 'CACHE_ENABLED=false', 'CACHE_SCHEMA_FREEZE_ENABLED=true'],
+				env: directusEnv('base', 'schema-freeze'),
 				readyUrl: 'http://localhost:4012/server/ping',
 				getAuthHeaders: directusGetAuth,
 				workloads: directusWorkloads,
@@ -856,14 +738,7 @@ async function main() {
 				image: DIRECTUS_IMAGE,
 				hostPort: 4012,
 				containerPort: 8055,
-				env: [
-					...directusBaseEnv,
-					'CACHE_ENABLED=true',
-					'CACHE_STORE=memory',
-					'CACHE_AUTO_PURGE=true',
-					'CACHE_TTL=5m',
-					'CACHE_SCHEMA_FREEZE_ENABLED=true',
-				],
+				env: directusEnv('base', 'freeze-and-cache'),
 				readyUrl: 'http://localhost:4012/server/ping',
 				getAuthHeaders: directusGetAuth,
 				workloads: directusWorkloads,
