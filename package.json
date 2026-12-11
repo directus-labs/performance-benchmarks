@@ -1,0 +1,10 @@
+{
+  "name": "directus-performance-benchmarks",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Reproducible Docker benchmarks for Directus",
+  "scripts": {
+    "bench:cms-rest-api": "node cms-rest-api/run.mjs"
+  }
+}
