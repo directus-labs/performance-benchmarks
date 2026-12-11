@@ -51,7 +51,7 @@ Run on an idle AMD Ryzen 7 6800H, Ubuntu 26.04, Docker 29.8 (December 11, 2026).
 | Idle memory | 214 MiB | 212 MiB | 214 MiB | 212 MiB | 58 MiB |
 | Peak memory under load | 284 MiB | 279 MiB | 275 MiB | 258 MiB | 199 MiB |
 
-Full latency percentiles, response sizes and error counts are in [`results.json`](./results.json). Payload 4.0 is in beta, so expect its numbers to move.
+A second run on the same quiet machine landed within 3% on every task except unindexed title search, which swings more (Directus default went from 88 to 112). Full latency percentiles, response sizes and error counts are in [`results.json`](./results.json). Payload 4.0 is in beta, so expect its numbers to move.
 
 ## Run it
 
