@@ -1,19 +1,20 @@
 # Directus performance benchmarks
 
-Reproducible benchmarks for Directus. Each folder is one self-contained suite: it starts everything in Docker, seeds identical data, checks that every contender returns the same shape of response, then measures load.
+Benchmarks for Directus that run entirely in Docker. Each folder is one suite with its own README, setup and results.
 
 | Suite | What it measures |
 |---|---|
-| [`cms-rest-api`](./cms-rest-api) | REST API throughput, latency, startup time and memory for Directus and Payload on the same Postgres data and hardware limits |
+| [`cms-rest-api`](./cms-rest-api) | REST API throughput, latency, startup time and memory for Directus and Payload on the same Postgres data |
 
-## Ground rules
+## How the suites work
 
-- **Same limits for everyone.** Each app container gets 1 CPU and 1 GB of RAM. The database gets the same. Contenders run one at a time.
-- **Same data, same answers.** Every request is checked before it's measured, so no contender wins by returning less.
-- **Defaults first.** Each contender is measured as installed. Any tuning is shown as its own extra row and named, never folded into the default numbers.
-- **Report losses too.** Results are published as they come out, including the tasks Directus loses.
-- **Quiet machine.** Run on an otherwise idle host. Numbers from a busy laptop aren't comparable.
+- Each app runs in its own container capped at 1 CPU and 1 GB of RAM, one at a time. The database gets the same cap.
+- Every contender is seeded with the same rows.
+- Each request is run once and its response checked (row counts, related data, totals) before any load is measured.
+- Each contender is measured with its default settings. Changed settings get their own labeled row.
+
+Run suites on an otherwise idle machine. Other load on the host skews the results.
 
 ## Contributing
 
-New suites and fixes to existing ones are welcome. If a contender's setup looks unfair to you, open an issue with the change you'd make. We'll rerun and publish both results.
+Issues and pull requests for new suites or changes to existing ones are welcome.

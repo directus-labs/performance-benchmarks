@@ -7,12 +7,10 @@ Compares **Directus 12.7.0** with **Payload 4.0.0-beta.13** (`@payloadcms/db-pos
 - **App container:** `--cpus=1 --memory=1g --memory-swap=1g`, one contender at a time
 - **Postgres 16:** `--cpus=1 --memory=1g --memory-swap=1g`, shared `postgres:16-alpine` container with a separate database per contender
 - **Data:** 200 authors, 10,000 posts (8,572 published, 1,428 drafts, 372 published posts matching "quantum" in the title), 100 pages with 6 blocks each (2 hero, 2 rich text, 2 call to action)
-- **Parity:** same indexes on `posts` for both. Directus runs with `LOG_LEVEL=error`. Payload uses `select`/`populate` projections and `pagination=false` where no count is needed, and starts with `node` directly.
+- **Query setup:** same indexes on `posts` for both. Directus runs with `LOG_LEVEL=error`. Payload uses `select`/`populate` projections and `pagination=false` where no count is needed, and starts with `node` directly.
 - **Load:** [`oha`](https://github.com/hatoo/oha), 5s warm-up then 10s measured at 30 connections, plus a fixed 200 requests/sec pass with latency correction. Container memory is sampled every second.
 
 ## Where each contender is set up
-
-Each contender's setup lives in its own folder, so you can check one without reading the runner.
 
 - [`directus/`](./directus): `schema.sql` (tables, indexes and Directus metadata), `permissions.json` (public read access), and `env/` with one file per setup (`base.env` plus `default`, `cache`, `schema-freeze` and `freeze-and-cache`). Runs the stock `directus/directus:12.7.0` image.
 - [`payload/`](./payload): the Payload app, its config and the Dockerfile the runner builds.
